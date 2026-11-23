@@ -225,6 +225,25 @@ class License {
      * License Refresh Endpoint
      */
     public function refresh_license_api() {
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error(
+                [
+                    'message' => $this->client->__trans( 'You don\'t have permission to manage license.' ),
+                ],
+                403
+            );
+        }
+
+        $nonce = isset( $_REQUEST['_nonce'] ) ? sanitize_key( wp_unslash( $_REQUEST['_nonce'] ) ) : '';
+        if ( ! $nonce || ! wp_verify_nonce( $nonce, $this->client->name ) ) {
+            wp_send_json_error(
+                [
+                    'message' => $this->client->__trans( 'Nonce verification failed.' ),
+                ],
+                403
+            );
+        }
+
         $this->check_license_status();
 
         wp_send_json_success(
