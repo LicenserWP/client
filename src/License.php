@@ -377,37 +377,48 @@ class License {
         <?php
     }
 
-    /**
-     * License form submit action
-     */
-    public function license_form_submit() {
-        $this->handle_submit( $_POST );
-     
-        // Get license
-        $license = $this->get_license();
+	/**
+	 * Handle license form AJAX requests after verifying capability and nonce.
+	 *
+	 * @return void
+	 */
+	public function license_form_submit() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error(
+				[
+					'message' => $this->client->__trans( 'You don\'t have permission to manage license.' ),
+				],
+				403
+			);
+		}
 
-        // Action
-        $action = isset( $_POST['_action'] ) ? sanitize_text_field( $_POST['_action'] ) : '';
+		$nonce = isset( $_POST['_nonce'] ) && is_string( $_POST['_nonce'] ) ? sanitize_key( wp_unslash( $_POST['_nonce'] ) ) : '';
+		if ( ! $nonce || ! wp_verify_nonce( $nonce, $this->client->name ) ) {
+			wp_send_json_error(
+				[
+					'message' => $this->client->__trans( 'Nonce verification failed.' ),
+				],
+				403
+			);
+		}
 
-        // Notices
-        $notices = $this->show_license_page_notices();
+		$this->handle_submit( $_POST );
 
-        // Active license info
-        if( in_array( $action, ['active', 'refresh'] ) ) {
-            $notices .= $this->show_active_license_info( $license );
-        }
+		$action  = isset( $_POST['_action'] ) ? sanitize_text_field( wp_unslash( $_POST['_action'] ) ) : '';
+		$notices = $this->show_license_page_notices();
 
-        // Send response
-        wp_send_json_success(
-            [
-                // 'message' => $this->error ? $this->error : $this->success,
-                'message' => $notices,
-                'license' => $license,
-            ],
-            200
-        );
+		if ( in_array( $action, [ 'active', 'refresh' ], true ) ) {
+			$notices .= $this->show_active_license_info( $this->get_license() );
+		}
 
-    }
+		// The form consumes only the message; never return the saved license key.
+		wp_send_json_success(
+			[
+				'message' => $notices,
+			],
+			200
+		);
+	}
 
     /**
      * License form submit
@@ -556,18 +567,23 @@ class License {
 
                 $this.addClass('loading');
 
-                // Send ajax
-                jQuery.post(ajaxurl, data, function(res) {
+				// Send ajax
+				jQuery.post(ajaxurl, data, function(res) {
+					let notice = res.data.message;
 
-                    $this.removeClass('loading');
+					jQuery('.licenser-activation-response', $this).html(notice);
+					jQuery(document).trigger('wp-updates-notice-added');
+				}).fail(function(xhr) {
+					let message = xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message;
+					if (!message) {
+						message = '<?php echo esc_js( $this->client->__trans( 'Unable to submit license request. Please reload the page and try again.' ) ); ?>';
+					}
+					jQuery('.licenser-activation-response', $this).text(message);
+				}).always(function() {
+					$this.removeClass('loading');
+				});
 
-                    let notice = res.data.message;
- 
-                    jQuery('.licenser-activation-response', $this).html(notice);
-                    jQuery(document).trigger('wp-updates-notice-added');
-                });
-
-            };
+			};
         </script>
         <style type="text/css">
             .licenser-license-section {
