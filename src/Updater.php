@@ -1,279 +1,280 @@
 <?php
+/**
+ * Per-product WordPress updater.
+ *
+ * @package Licenser
+ */
 
-namespace Licenser;
+namespace Licenser\Sdk\V2_0_1;
 
 use stdClass;
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 /**
- * Licenser Updater
- *
- * This class will show new updates project
+ * Cache, validate and adapt update metadata without sharing product instances.
  */
 class Updater {
-
 	/**
-	 * Licenser\Client
+	 * Product client.
 	 *
-	 * @var object
+	 * @var Client
 	 */
 	protected $client;
-
 	/**
-	 * Object of Updater
-	 *
-	 * @var object
-	 */
-	protected static $instance;
-
-	/**
-	 * Cache key
+	 * Existing version transient name.
 	 *
 	 * @var string
 	 */
 	protected $cache_key;
-
 	/**
-	 * Initialize the class
+	 * Whether plugin hooks are registered.
 	 *
-	 * @param $client
+	 * @var bool
 	 */
-	public function __construct( $client ) {
+	private $plugin_hooks = false;
+	/**
+	 * Whether theme hooks are registered.
+	 *
+	 * @var bool
+	 */
+	private $theme_hooks = false;
+	/**
+	 * Whether this request already attempted a remote check.
+	 *
+	 * @var bool
+	 */
+	private $fetched = false;
+	/**
+	 * Request-local response.
+	 *
+	 * @var object|false
+	 */
+	private $version_info = false;
+
+	/**
+	 * Fingerprint associated with the request-local value.
+	 *
+	 * @var string
+	 */
+	private $request_context = '';
+
+	/**
+	 * Register the appropriate hooks once.
+	 *
+	 * @param Client $client Product client.
+	 */
+	public function __construct( Client $client ) {
 		$this->client    = $client;
-		$this->cache_key = 'licenser_' . md5( $this->client->slug ) . '_version_info';
-
-		// Run hooks.
-		if ( $this->client->type === 'plugin' ) {
-			$this->run_plugin_hooks();
-		} elseif ( $this->client->type === 'theme' ) {
+		$this->cache_key = 'licenser_' . md5( $client->slug ) . '_version_info';
+		if ( 'theme' === $client->type ) {
 			$this->run_theme_hooks();
+		} else {
+			$this->run_plugin_hooks();
 		}
-	}
-
-	public static function init($client)
-	{
-		if (!self::$instance) {
-			self::$instance = new self($client);
-		}
-
-		return self::$instance;
 	}
 
 	/**
-	 * Set up WordPress filter to hooks to get update.
+	 * Retain old `$client->updater()->init( $client )` integrations without duplication.
+	 *
+	 * @param Client $client Product client.
+	 * @return self
+	 */
+	public static function init( $client ) {
+		return $client->updater();
+	}
+
+	/**
+	 * Register plugin hooks idempotently.
 	 *
 	 * @return void
 	 */
 	public function run_plugin_hooks() {
+		if ( $this->plugin_hooks ) {
+			return;
+		}
+		$this->plugin_hooks = true;
 		add_filter( 'pre_set_site_transient_update_plugins', [ $this, 'check_plugin_update' ] );
 		add_filter( 'plugins_api', [ $this, 'plugins_api_filter' ], 10, 3 );
 	}
 
 	/**
-	 * Set up WordPress filter to hooks to get update.
+	 * Register theme hooks idempotently.
 	 *
 	 * @return void
 	 */
 	public function run_theme_hooks() {
+		if ( $this->theme_hooks ) {
+			return;
+		}
+		$this->theme_hooks = true;
 		add_filter( 'pre_set_site_transient_update_themes', [ $this, 'check_theme_update' ] );
 	}
 
 	/**
-	 * Check for Update for this specific project
-	 */
-	public function check_plugin_update( $transient_data ) {
-		global $pagenow;
-
-		if ( ! is_object( $transient_data ) ) {
-			$transient_data = new stdClass();
-		}
-
-		if ( 'plugins.php' === $pagenow && is_multisite() ) {
-			return $transient_data;
-		}
-
-		if ( ! empty( $transient_data->response ) && ! empty( $transient_data->response[ $this->client->basename ] ) ) {
-			return $transient_data;
-		}
-
-		$version_info = $this->get_version_info();
-
-		if ( false !== $version_info && is_object( $version_info ) && isset( $version_info->new_version ) ) {
-			unset( $version_info->sections );
-
-			// If new version available then set to `response`
-			if ( version_compare( $this->client->project_version, $version_info->new_version, '<' ) ) {
-				$transient_data->response[ $this->client->basename ] = $version_info;
-			} else {
-				// If new version is not available then set to `no_update`
-				$transient_data->no_update[ $this->client->basename ] = $version_info;
-			}
-
-			$transient_data->last_checked                       = time();
-			$transient_data->checked[ $this->client->basename ] = $this->client->project_version;
-		}
-
-		return $transient_data;
-	}
-
-	/**
-	 * Get version info from database
+	 * Clear only this product's cached metadata and credentials.
 	 *
-	 * @return object or Boolean
+	 * @return void
 	 */
-	private function get_cached_version_info() {
-		global $pagenow;
-
-		// If updater page then fetch from API now
-		if ( 'update-core.php' === $pagenow ) {
-			return false; // Force to fetch data
+	public function clear_cache() {
+		delete_transient( $this->cache_key );
+		$this->fetched      = false;
+		$this->version_info = false;
+		$transient          = 'theme' === $this->client->type ? 'update_themes' : 'update_plugins';
+		$key                = 'theme' === $this->client->type ? $this->client->slug : $this->client->basename;
+		$updates            = get_site_transient( $transient );
+		if ( is_object( $updates ) ) {
+			unset( $updates->response[ $key ], $updates->no_update[ $key ] );
+			// Retain other products and the expiry without invoking unrelated updater filters.
+			if ( wp_using_ext_object_cache() ) {
+				wp_cache_set( $transient, $updates, 'site-transient' );
+			} else {
+				update_site_option( '_site_transient_' . $transient, $updates );
+			}
 		}
-
-		$value = get_transient( $this->cache_key );
-
-		if ( ! $value && ! isset( $value->name ) ) {
-			return false; // Cache is expired
-		}
-
-		// We need to turn the icons into an array
-		if ( isset( $value->icons ) ) {
-			$value->icons = (array) $value->icons;
-		}
-
-		// We need to turn the banners into an array
-		if ( isset( $value->banners ) ) {
-			$value->banners = (array) $value->banners;
-		}
-
-		if ( isset( $value->sections ) ) {
-			$value->sections = (array) $value->sections;
-		}
-
-		return $value;
 	}
 
 	/**
-	 * Set version info to database
+	 * Fingerprint the server, product and credential without storing a second key.
+	 *
+	 * @return string
 	 */
-	private function set_cached_version_info( $value ) {
-		if ( ! $value ) {
-			return;
-		}
-
-		set_transient( $this->cache_key, $value, 3 * HOUR_IN_SECONDS );
-	}
-
-	/**
-	 * Get plugin info from Licenser
-	 */
-	private function get_project_latest_version() {
+	private function context() {
 		$license = $this->client->license()->get_license();
-
-		$params = [
-			'version'     => $this->client->project_version,
-			'name'        => $this->client->name,
-			'slug'        => $this->client->slug,
-			'basename'    => $this->client->basename,
-			'license_key' => ! empty( $license ) && isset( $license['key'] ) ? $license['key'] : '',
-			'url'         => esc_url( home_url() ),
-		];
-
-		$route = 'products/' . $this->client->hash;
-
-		$response = $this->client->send_request( $params, $route, true );
-
-		if ( is_wp_error( $response ) ) {
-			return false;
-		}
-
-		$response = json_decode( wp_remote_retrieve_body( $response ) );
-
-		if ( ! isset( $response->slug ) ) {
-			return false;
-		}
-
-		if ( isset( $response->icons ) ) {
-			$response->icons = (array) $response->icons;
-		}
-
-		if ( isset( $response->banners ) ) {
-			$response->banners = (array) $response->banners;
-		}
-
-		if ( isset( $response->sections ) ) {
-			$response->sections = (array) $response->sections;
-		}
-
-		return $response;
+		return hash( 'sha256', wp_json_encode( [ $this->client->endpoint(), $this->client->hash, $this->client->basename, $this->client->project_version, $license ] ) );
 	}
 
 	/**
-	 * Updates information on the "View version x.x details" page with custom data.
+	 * Validate metadata identity and normalize WordPress field types.
 	 *
-	 * @param mixed  $data
-	 * @param string $action
-	 * @param object $args
-	 *
-	 * @return object $data
+	 * @param array $data Decoded response.
+	 * @return object|false
 	 */
-	public function plugins_api_filter( $data, $action = '', $args = null ) {
-		if ( $action !== 'plugin_information' ) {
-			return $data;
+	private function normalize( $data ) {
+		if ( ! is_array( $data ) || empty( $data['slug'] ) || ! is_string( $data['slug'] ) || empty( $data['new_version'] ) || ! is_string( $data['new_version'] ) ) {
+			return false;
 		}
-
-		if ( ! isset( $args->slug ) || ( $args->slug !== $this->client->slug ) ) {
-			return $data;
+		// A configured UUID is authoritative; local and catalog slugs may legitimately differ.
+		if ( isset( $data['id'] ) ? $this->client->hash !== $data['id'] : $this->client->slug !== $data['slug'] ) {
+			return false;
 		}
-
-		return $this->get_version_info();
-	}
-
-	/**
-	 * Check theme upate
-	 */
-	public function check_theme_update( $transient_data ) {
-		global $pagenow;
-
-		if ( ! is_object( $transient_data ) ) {
-			$transient_data = new stdClass();
-		}
-
-		if ( 'themes.php' === $pagenow && is_multisite() ) {
-			return $transient_data;
-		}
-
-		if ( ! empty( $transient_data->response ) && ! empty( $transient_data->response[ $this->client->slug ] ) ) {
-			return $transient_data;
-		}
-
-		$version_info = $this->get_version_info();
-
-		if ( false !== $version_info && is_object( $version_info ) && isset( $version_info->new_version ) ) {
-			// If new version available then set to `response`
-			if ( version_compare( $this->client->project_version, $version_info->new_version, '<' ) ) {
-				$transient_data->response[ $this->client->slug ] = (array) $version_info;
-			} else {
-				// If new version is not available then set to `no_update`
-				$transient_data->no_update[ $this->client->slug ] = (array) $version_info;
+		foreach ( [ 'package', 'download_link' ] as $field ) {
+			if ( isset( $data[ $field ] ) && ( ! is_string( $data[ $field ] ) || ( '' !== $data[ $field ] && ! $this->client->is_trusted_url( $data[ $field ] ) ) ) ) {
+				return false;
 			}
-
-			$transient_data->last_checked                   = time();
-			$transient_data->checked[ $this->client->slug ] = $this->client->project_version;
 		}
-
-		return $transient_data;
+		foreach ( [ 'icons', 'banners', 'sections' ] as $field ) {
+			$data[ $field ] = isset( $data[ $field ] ) && is_array( $data[ $field ] ) ? $data[ $field ] : [];
+		}
+		$data['sections'] = array_map( 'wp_kses_post', array_filter( $data['sections'], 'is_string' ) );
+		$data['slug']     = $this->client->slug;
+		$data['plugin']   = $this->client->basename;
+		$data['version']  = $data['new_version'];
+		return (object) $data;
 	}
 
 	/**
-	 * Get version information
+	 * Get metadata, coalescing requests and briefly backing off after an outage.
+	 *
+	 * @return object|false
 	 */
 	private function get_version_info() {
-		$version_info = $this->get_cached_version_info();
-
-		if ( false === $version_info ) {
-			$version_info = $this->get_project_latest_version();
-			$this->set_cached_version_info( $version_info );
+		$context = $this->context();
+		if ( $this->fetched && $this->request_context === $context ) {
+			return $this->version_info ? clone $this->version_info : false;
 		}
-
-		return $version_info;
+		$this->fetched         = true;
+		$this->request_context = $context;
+		$cached                = get_transient( $this->cache_key );
+		if ( is_array( $cached ) && isset( $cached['context'] ) && hash_equals( $context, $cached['context'] ) ) {
+			$this->version_info = isset( $cached['data'] ) ? $this->normalize( $cached['data'] ) : false;
+			return $this->version_info ? clone $this->version_info : false;
+		}
+		$license            = $this->client->license()->get_license();
+		$response           = $this->client->send_request(
+			[
+				'version'     => $this->client->project_version,
+				'name'        => $this->client->name,
+				'slug'        => $this->client->slug,
+				'basename'    => $this->client->basename,
+				'license_key' => isset( $license['key'] ) ? $license['key'] : '',
+				'url'         => home_url(),
+			],
+			'products/' . $this->client->hash,
+			true
+		);
+		$data               = $this->client->decode_response( $response );
+		$this->version_info = is_wp_error( $data ) ? false : $this->normalize( $data );
+		set_transient(
+			$this->cache_key,
+			[
+				'context' => $context,
+				'data'    => $this->version_info ? (array) $this->version_info : false,
+			],
+			$this->version_info ? 3 * HOUR_IN_SECONDS : 5 * MINUTE_IN_SECONDS
+		);
+		return $this->version_info ? clone $this->version_info : false;
 	}
+
+	/**
+	 * Populate the plugin update transient without mutating shared metadata.
+	 *
+	 * @param mixed $transient WordPress update data.
+	 * @return object
+	 */
+	public function check_plugin_update( $transient ) {
+		$transient = is_object( $transient ) ? $transient : new stdClass();
+		$info      = $this->get_version_info();
+		if ( ! $info ) {
+			return $transient;
+		}
+		unset( $info->sections );
+		$key    = $this->client->basename;
+		$target = version_compare( $this->client->project_version, $info->new_version, '<' ) ? 'response' : 'no_update';
+		unset( $transient->response[ $key ], $transient->no_update[ $key ] );
+		$transient->{$target}[ $key ] = $info;
+		return $transient;
+	}
+
+	/**
+	 * Populate theme updates using the same independently cached metadata.
+	 *
+	 * @param mixed $transient WordPress update data.
+	 * @return object
+	 */
+	public function check_theme_update( $transient ) {
+		$transient = is_object( $transient ) ? $transient : new stdClass();
+		$info      = $this->get_version_info();
+		if ( ! $info ) {
+			return $transient;
+		}
+		$key    = $this->client->slug;
+		$target = version_compare( $this->client->project_version, $info->new_version, '<' ) ? 'response' : 'no_update';
+		unset( $transient->response[ $key ], $transient->no_update[ $key ] );
+		$transient->{$target}[ $key ] = (array) $info;
+		return $transient;
+	}
+
+	/**
+	 * Supply plugin details while preserving other plugins' information filters.
+	 *
+	 * @param mixed  $data   Existing result.
+	 * @param string $action WordPress action.
+	 * @param object $args   Requested product.
+	 * @return mixed
+	 */
+	public function plugins_api_filter( $data, $action = '', $args = null ) {
+		if ( 'plugin_information' !== $action || ! isset( $args->slug ) || $this->client->slug !== $args->slug ) {
+			return $data;
+		}
+		$info = $this->get_version_info();
+		return $info ? $info : $data;
+	}
+}
+
+// Preserve the original SDK class name without mixing incompatible copies.
+if ( ! class_exists( 'Licenser\\Updater', false ) && ( ! class_exists( 'Licenser\\Client', false ) || is_a( 'Licenser\\Client', Client::class, true ) ) ) {
+	class_alias( Updater::class, 'Licenser\\Updater' );
 }

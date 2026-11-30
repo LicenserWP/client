@@ -1,0 +1,13 @@
+{
+    "name": "licenser/client",
+    "description": "Self-hosted licensing and WordPress updates client.",
+    "type": "library",
+    "require": {
+        "php": ">=7.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "Licenser\\Sdk\\V2_0_1\\": "src/"
+        }
+    }
+}

@@ -1,0 +1,104 @@
+/* SDK UI stays usable without Licenser Free or a host-specific stylesheet. */
+.licenser-sdk-root,
+.licenser-sdk-form,
+.licenser-sdk-dialog {
+	--sdk-border: var(--lic-border, #cfd5df);
+	--sdk-accent: var(--lic-accent, var(--wp-admin-theme-color, #0066cc));
+	--sdk-accent-hover: var(--lic-accent-hover, var(--wp-admin-theme-color-darker-10, #004f9e));
+	--sdk-text: var(--lic-text, #111827);
+	--sdk-muted: var(--lic-text-muted, #4b5563);
+	color: var(--sdk-text);
+	font-family: var(--lic-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif);
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+body.licenser-sdk-screen #wpcontent { padding-left: 0; background: #eceef2; }
+body.licenser-sdk-screen #wpbody-content { padding-bottom: 48px; }
+body.licenser-sdk-screen #wpfooter { background: #eceef2; }
+.wrap.licenser-sdk-root { margin: 0; }
+.licenser-sdk-root { min-height: calc(100vh - 32px); background: #eceef2; }
+.licenser-sdk-topbar { position: sticky; top: 32px; z-index: 40; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 28px; border-bottom: 1px solid var(--sdk-border); background: rgb(255 255 255 / 92%); backdrop-filter: saturate(180%) blur(20px); }
+.licenser-sdk-topbar h1 { margin: 0; padding: 0; color: var(--sdk-text); font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }
+.licenser-sdk-brand { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 34px; height: 34px; border-radius: 10px; background: linear-gradient(145deg, var(--sdk-accent), #0a58ca); color: #fff; box-shadow: 0 2px 8px rgb(0 113 227 / 25%); }
+.licenser-sdk-brand .dashicons { font-size: 18px; width: 18px; height: 18px; }
+.licenser-sdk-main { max-width: 980px; margin: 0 auto; padding: 24px 28px 40px; }
+.licenser-sdk-main > hr.wp-header-end { margin: 0; border: 0; height: 0; visibility: hidden; }
+.licenser-sdk-form {
+	box-sizing: border-box;
+	width: 100%;
+	margin: 0 0 24px;
+	padding: 0;
+	background: #fff;
+	border: 1px solid var(--sdk-border);
+	border-radius: 16px;
+	box-shadow: 0 1px 3px rgb(15 23 42 / 7%), 0 4px 12px rgb(15 23 42 / 4%);
+}
+.licenser-sdk-form *, .licenser-sdk-dialog * { box-sizing: border-box; }
+.licenser-sdk-form [hidden], .licenser-sdk-form [data-sdk-saved][hidden] { display: none !important; }
+.licenser-sdk-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 22px; border-bottom: 1px solid #dde1e8; }
+.licenser-sdk-body { padding: 20px 22px; }
+.licenser-sdk-footer { display: flex; align-items: center; gap: 6px; padding: 14px 22px; border-top: 1px solid #dde1e8; border-radius: 0 0 16px 16px; background: #f4f6f9; color: var(--sdk-muted); font-size: 13px; }
+.licenser-sdk-footer .dashicons { width: 16px; height: 16px; font-size: 16px; }
+.licenser-sdk-heading h2 { margin: 0 0 4px; font-size: 15px; line-height: 1.3; font-weight: 600; letter-spacing: -.015em; }
+.licenser-sdk-heading p, .licenser-sdk-description, .licenser-sdk-form .description { color: var(--sdk-muted); font-size: 13.5px; }
+.licenser-sdk-heading p { margin: 0; }
+.licenser-sdk-status { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #cbd5e1; border-radius: 999px; padding: 4px 10px; background: #e5e7eb; color: #374151; font-size: 13.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.licenser-sdk-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #6b7280; }
+.licenser-sdk-status.is-active::before { background: #15803d; }
+.licenser-sdk-status.is-active { border-color: #86efac; background: #dcfce7; color: #14532d; }
+.licenser-sdk-form label, .licenser-sdk-dialog label { display: block; margin-bottom: 8px; font-weight: 600; }
+.licenser-sdk-form input[type="password"], .licenser-sdk-dialog select, .licenser-sdk-dialog textarea {
+	display: block;
+	width: 100%;
+	max-width: 620px;
+	min-height: 42px;
+	margin-top: 8px;
+	padding: 8px 12px;
+	border: 1px solid #858b94;
+	border-radius: 8px;
+	color: var(--sdk-text);
+	font-size: 14px;
+}
+.licenser-sdk-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 20px 0 0; }
+.licenser-sdk-body > [data-sdk-key-field][hidden] + .licenser-sdk-actions { margin-top: 0; }
+.licenser-sdk-actions .button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 14px; border: 1px solid #858b94; border-radius: 8px; background: #fff; color: var(--sdk-text); font: inherit; font-weight: 500; line-height: 1; text-decoration: none; cursor: pointer; }
+.licenser-sdk-actions .button:hover { border-color: #50575e; background: #f4f6f9; }
+.licenser-sdk-actions .button-primary { border-color: var(--sdk-accent); background: var(--sdk-accent); color: #fff; }
+.licenser-sdk-actions .button-primary:hover { border-color: var(--sdk-accent-hover); background: var(--sdk-accent-hover); color: #fff; }
+.licenser-sdk-actions .button:active { transform: translateY(1px); }
+.licenser-sdk-actions .button:disabled { opacity: .6; transform: none; }
+.licenser-sdk-actions .spinner { float: none; margin: 0; }
+.licenser-sdk-danger.button { color: #991b1b; border-color: #991b1b; }
+.licenser-sdk-response { margin-top: 20px; }
+.licenser-sdk-response:empty { margin: 0; }
+.licenser-sdk-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0 0; }
+.licenser-sdk-stats > div { padding: 14px 16px; border: 1px solid var(--sdk-border); border-radius: 10px; background: #f4f6f9; }
+.licenser-sdk-stats dt { color: var(--sdk-muted); }
+.licenser-sdk-stats dd { margin: 4px 0 0; font-size: 17px; font-weight: 600; }
+.licenser-sdk-dialog { width: min(520px, calc(100% - 32px)); padding: 28px; border: 1px solid var(--sdk-border); border-radius: 16px; box-shadow: 0 24px 64px rgb(15 23 42 / 28%); }
+.licenser-sdk-dialog::backdrop { background: rgb(15 23 42 / 45%); }
+.licenser-sdk-dialog h2 { margin: 0 0 12px; font-size: 20px; }
+.licenser-sdk-dialog p { color: var(--sdk-muted); }
+.licenser-sdk-form :focus-visible, .licenser-sdk-dialog :focus-visible { outline: 3px solid var(--wp-admin-theme-color, #0066cc); outline-offset: 3px; }
+.licenser-sdk-actions .button:disabled { cursor: wait; }
+@media (max-width: 782px) {
+	.licenser-sdk-topbar { top: 46px; }
+}
+@media (max-width: 600px) {
+	.licenser-sdk-topbar { top: 0; }
+	.licenser-sdk-dialog { padding: 20px; }
+	.licenser-sdk-topbar { padding: 16px 20px; }
+	.licenser-sdk-main { padding: 20px 16px; }
+	.licenser-sdk-heading, .licenser-sdk-body, .licenser-sdk-footer { padding: 16px; }
+	.licenser-sdk-heading { flex-wrap: wrap; }
+	.licenser-sdk-stats { grid-template-columns: 1fr; }
+	.licenser-sdk-actions { gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.licenser-sdk-form *, .licenser-sdk-dialog * { animation: none !important; transition: none !important; }
+}
+@media (forced-colors: active) {
+	.licenser-sdk-form, .licenser-sdk-status, .licenser-sdk-stats > div, .licenser-sdk-dialog { border-color: CanvasText; box-shadow: none; }
+	.licenser-sdk-form :focus-visible, .licenser-sdk-dialog :focus-visible { outline-color: Highlight; }
+}
