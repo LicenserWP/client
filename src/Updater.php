@@ -30,6 +30,12 @@ class Updater {
 	 */
 	protected $cache_key;
 	/**
+	 * Per-product beta opt-in option key.
+	 *
+	 * @var string
+	 */
+	protected $beta_option_key;
+	/**
 	 * Whether plugin hooks are registered.
 	 *
 	 * @var bool
@@ -67,13 +73,46 @@ class Updater {
 	 * @param Client $client Product client.
 	 */
 	public function __construct( Client $client ) {
-		$this->client    = $client;
-		$this->cache_key = 'licenser_' . md5( $client->slug ) . '_version_info';
+		$this->client          = $client;
+		$this->cache_key       = 'licenser_' . md5( $client->slug ) . '_version_info';
+		$this->beta_option_key = 'licenser_' . md5( $client->slug ) . '_beta_updates';
 		if ( 'theme' === $client->type ) {
 			$this->run_theme_hooks();
 		} else {
 			$this->run_plugin_hooks();
 		}
+	}
+
+	/**
+	 * Whether this installation has opted into beta / pre-release updates for this product.
+	 *
+	 * @return bool
+	 */
+	public function is_beta_enabled() {
+		return 'yes' === get_option( $this->beta_option_key, 'no' );
+	}
+
+	/**
+	 * Enable or disable beta / pre-release updates and immediately flush cached update metadata.
+	 *
+	 * @param bool $enabled Whether beta updates should be received.
+	 * @return bool
+	 */
+	public function set_beta_enabled( $enabled ) {
+		$value = $enabled ? 'yes' : 'no';
+		update_option( $this->beta_option_key, $value, false );
+		$this->clear_cache();
+
+		return true;
+	}
+
+	/**
+	 * Return the active update channel (`beta` or `stable`).
+	 *
+	 * @return string
+	 */
+	public function get_channel() {
+		return $this->is_beta_enabled() ? 'beta' : 'stable';
 	}
 
 	/**
@@ -143,7 +182,7 @@ class Updater {
 	 */
 	private function context() {
 		$license = $this->client->license()->get_license();
-		return hash( 'sha256', wp_json_encode( [ $this->client->endpoint(), $this->client->hash, $this->client->basename, $this->client->project_version, $license ] ) );
+		return hash( 'sha256', wp_json_encode( [ $this->client->endpoint(), $this->client->hash, $this->client->basename, $this->client->project_version, $this->get_channel(), $license ] ) );
 	}
 
 	/**
@@ -169,6 +208,8 @@ class Updater {
 			$data[ $field ] = isset( $data[ $field ] ) && is_array( $data[ $field ] ) ? $data[ $field ] : [];
 		}
 		$data['sections'] = array_map( 'wp_kses_post', array_filter( $data['sections'], 'is_string' ) );
+		$raw_channel      = isset( $data['channel'] ) && is_string( $data['channel'] ) ? sanitize_key( $data['channel'] ) : 'stable';
+		$data['channel']  = in_array( $raw_channel, [ 'stable', 'beta', 'rc' ], true ) ? $raw_channel : 'stable';
 		$data['slug']     = $this->client->slug;
 		$data['plugin']   = $this->client->basename;
 		$data['version']  = $data['new_version'];
@@ -193,6 +234,7 @@ class Updater {
 			return $this->version_info ? clone $this->version_info : false;
 		}
 		$license            = $this->client->license()->get_license();
+		$beta_enabled       = $this->is_beta_enabled();
 		$response           = $this->client->send_request(
 			[
 				'version'     => $this->client->project_version,
@@ -201,6 +243,8 @@ class Updater {
 				'basename'    => $this->client->basename,
 				'license_key' => isset( $license['key'] ) ? $license['key'] : '',
 				'url'         => home_url(),
+				'channel'     => $beta_enabled ? 'beta' : 'stable',
+				'beta'        => $beta_enabled ? '1' : '0',
 			],
 			'products/' . $this->client->hash,
 			true
@@ -255,6 +299,52 @@ class Updater {
 		unset( $transient->response[ $key ], $transient->no_update[ $key ] );
 		$transient->{$target}[ $key ] = (array) $info;
 		return $transient;
+	}
+
+	/**
+	 * Immediately flush this product's update cache, query the licensing server, and update
+	 * this product's WordPress update transient entry without touching other products.
+	 *
+	 * @return array{success: bool, current_version: string, new_version: string, channel: string, update_available: bool, error: string}
+	 */
+	public function check_now() {
+		$this->clear_cache();
+		$info = $this->get_version_info();
+
+		if ( ! $info ) {
+			return [
+				'success'          => false,
+				'current_version'  => (string) $this->client->project_version,
+				'new_version'      => '',
+				'channel'          => $this->get_channel(),
+				'update_available' => false,
+				'error'            => $this->client->__trans( 'Unable to check for updates right now. Please try again.' ),
+			];
+		}
+
+		$transient_name = 'theme' === $this->client->type ? 'update_themes' : 'update_plugins';
+		$updates        = get_site_transient( $transient_name );
+		if ( ! is_object( $updates ) ) {
+			$updates = new stdClass();
+		}
+		$updates = 'theme' === $this->client->type
+			? $this->check_theme_update( $updates )
+			: $this->check_plugin_update( $updates );
+
+		if ( wp_using_ext_object_cache() ) {
+			wp_cache_set( $transient_name, $updates, 'site-transient' );
+		} else {
+			update_site_option( '_site_transient_' . $transient_name, $updates );
+		}
+
+		return [
+			'success'          => true,
+			'current_version'  => (string) $this->client->project_version,
+			'new_version'      => (string) $info->new_version,
+			'channel'          => isset( $info->channel ) ? (string) $info->channel : 'stable',
+			'update_available' => version_compare( (string) $this->client->project_version, (string) $info->new_version, '<' ),
+			'error'            => '',
+		];
 	}
 
 	/**

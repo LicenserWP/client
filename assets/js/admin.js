@@ -8,6 +8,8 @@
 		form.setAttribute('aria-busy', String(busy));
 		form.classList.toggle('is-loading', busy);
 		form.querySelectorAll('button').forEach(function (button) { button.disabled = busy; });
+		var betaInput = form.querySelector('[data-sdk-beta]');
+		if (betaInput) betaInput.disabled = busy;
 		var spinner = form.querySelector('.spinner');
 		if (spinner) spinner.classList.toggle('is-active', busy);
 	}
@@ -20,6 +22,20 @@
 		var status = form.querySelector('[data-sdk-status]');
 		status.textContent = state.active ? form.dataset.activeLabel : form.dataset.inactiveLabel;
 		status.classList.toggle('is-active', state.active);
+		var betaInput = form.querySelector('[data-sdk-beta]');
+		if (betaInput && typeof state.beta_enabled === 'boolean') {
+			betaInput.checked = state.beta_enabled;
+		}
+		var renewBanner = form.querySelector('[data-sdk-renew-banner]');
+		if (renewBanner) {
+			var hasRenew = typeof state.renewal_url === 'string' && /^https?:\/\//i.test(state.renewal_url);
+			renewBanner.hidden = !hasRenew;
+			renewBanner.classList.toggle('is-expired', state.renewal_state === 'expired');
+			var renewLink = form.querySelector('[data-sdk-renew-link]');
+			if (renewLink && hasRenew) renewLink.href = state.renewal_url;
+			var renewText = form.querySelector('[data-sdk-renew-text]');
+			if (renewText && typeof state.renewal_text === 'string') renewText.textContent = state.renewal_text;
+		}
 	}
 
 	async function post(form, data) {
@@ -69,6 +85,36 @@
 		dialog.querySelector('[data-sdk-feedback-skip]').href = link.href;
 		dialog.addEventListener('close', function () { link.focus(); }, { once: true });
 		dialog.showModal();
+	});
+
+	document.addEventListener('change', async function (event) {
+		var target = event.target;
+		if (!target || !target.matches || !target.matches('[data-sdk-beta]')) return;
+		var form = target.closest('.licenser-sdk-form');
+		if (!form || form.getAttribute('aria-busy') === 'true') return;
+		var output = form.querySelector('.licenser-sdk-response');
+		var data = new FormData(form);
+		data.set('action', 'licenser-validate_' + form.dataset.product);
+		data.set('_action', 'toggle_beta');
+		data.set('beta_updates', target.checked ? '1' : '0');
+		setBusy(form, true);
+		try {
+			var payload = await post(form, data);
+			setState(form, payload.data.state);
+			if (payload.success !== true) {
+				target.checked = !target.checked;
+				output.textContent = payload.data.message || form.dataset.failure;
+				output.focus();
+			} else {
+				output.innerHTML = payload.data.message;
+			}
+		} catch (error) {
+			target.checked = !target.checked;
+			output.textContent = form.dataset.failure;
+			output.focus();
+		} finally {
+			setBusy(form, false);
+		}
 	});
 
 	document.addEventListener('submit', async function (event) {

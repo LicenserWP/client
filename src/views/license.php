@@ -32,12 +32,29 @@ $licenser_sdk_form_id = wp_unique_id( 'licenser-sdk-' . sanitize_html_class( $th
 	<div class="licenser-sdk-actions">
 		<button class="button button-primary" type="submit" name="_action" value="active" data-sdk-activate <?php echo $active ? 'hidden' : ''; ?>><?php echo esc_html( $this->client->__trans( 'Activate license' ) ); ?></button>
 		<button class="button" type="submit" name="_action" value="refresh" data-sdk-saved <?php echo $has_key ? '' : 'hidden'; ?>><?php echo esc_html( $this->client->__trans( 'Refresh status' ) ); ?></button>
+		<button class="button" type="submit" name="_action" value="check_updates" data-sdk-saved <?php echo $has_key ? '' : 'hidden'; ?>><?php echo esc_html( $this->client->__trans( 'Check for updates' ) ); ?></button>
 		<button class="button licenser-sdk-danger" type="submit" name="_action" value="deactive" data-sdk-saved <?php echo $has_key ? '' : 'hidden'; ?>><?php echo esc_html( $this->client->__trans( 'Deactivate license' ) ); ?></button>
 		<span class="spinner" aria-hidden="true"></span>
+	</div>
+	<div class="licenser-sdk-renew-banner<?php echo ( ! empty( $renewal_cta['state'] ) && 'expired' === $renewal_cta['state'] ) ? ' is-expired' : ''; ?>" data-sdk-renew-banner <?php echo $renewal_cta ? '' : 'hidden'; ?>>
+		<p class="licenser-sdk-renew-banner__text" data-sdk-renew-text><?php echo $renewal_cta ? esc_html( $renewal_cta['text'] ) : ''; ?></p>
+		<a class="button button-primary licenser-sdk-renew-banner__btn" data-sdk-renew-link href="<?php echo $renewal_cta ? esc_url( $renewal_cta['url'] ) : '#'; ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html( $this->client->__trans( 'Renew License' ) ); ?></a>
 	</div>
 	<div class="licenser-sdk-response" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">
 		<?php echo wp_kses_post( $this->show_license_page_notices() . $this->show_active_license_info( $license ) ); ?>
 	</div>
+	<?php if ( ! empty( $beta_opt_in ) ) : ?>
+		<div class="licenser-sdk-channel" data-sdk-beta-row>
+			<div class="licenser-sdk-channel__copy">
+				<label for="<?php echo esc_attr( $licenser_sdk_form_id . '-beta' ); ?>"><?php echo esc_html( $this->client->__trans( 'Receive beta & pre-release updates' ) ); ?></label>
+				<p class="description" id="<?php echo esc_attr( $licenser_sdk_form_id . '-beta-help' ); ?>"><?php echo esc_html( $this->client->__trans( 'Opt in to test upcoming Beta and Release Candidate versions before stable release.' ) ); ?></p>
+			</div>
+			<label class="licenser-sdk-switch">
+				<input id="<?php echo esc_attr( $licenser_sdk_form_id . '-beta' ); ?>" type="checkbox" name="beta_updates" value="1" data-sdk-beta <?php echo ! empty( $beta_enabled ) ? 'checked' : ''; ?> aria-describedby="<?php echo esc_attr( $licenser_sdk_form_id . '-beta-help' ); ?>">
+				<span class="licenser-sdk-switch__track" aria-hidden="true"></span>
+			</label>
+		</div>
+	<?php endif; ?>
 	</div>
 	<div class="licenser-sdk-footer"><span class="dashicons dashicons-lock" aria-hidden="true"></span><?php echo esc_html( $this->client->__trans( 'Your saved license key is kept private.' ) ); ?></div>
 	<dialog class="licenser-sdk-dialog" aria-labelledby="<?php echo esc_attr( $licenser_sdk_form_id . '-confirm' ); ?>">
