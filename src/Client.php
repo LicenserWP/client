@@ -101,6 +101,12 @@ class Client {
 	 * @var array|null
 	 */
 	private $integration;
+	/**
+	 * Multisite network mode (`auto`, `true`, or `false`).
+	 *
+	 * @var string|bool
+	 */
+	private $network_mode = 'auto';
 
 	/**
 	 * Register services and lifecycle hooks from the main file, without HTTP calls.
@@ -108,7 +114,7 @@ class Client {
 	 * Call during plugin file loading or from functions.php. The SDK defers UI setup
 	 * until init, so consumers need only one cached factory function.
 	 *
-	 * @param array $args License page settings (or false), updater and insights flags.
+	 * @param array $args License page settings (or false), updater, insights, and network flags.
 	 * @return self
 	 */
 	public function init( $args = [] ) {
@@ -121,8 +127,10 @@ class Client {
 				'license'  => [],
 				'updater'  => true,
 				'insights' => false,
+				'network'  => $this->network_mode,
 			]
 		);
+		$this->set_network_mode( $this->integration['network'] );
 		if ( false !== $this->integration['license'] || $this->integration['updater'] ) {
 			$this->license();
 		}
@@ -165,7 +173,163 @@ class Client {
 		$this->name    = (string) $name;
 		$this->file    = $file;
 		$this->api_url = untrailingslashit( $api_url );
+		if ( is_array( $args ) && array_key_exists( 'network', $args ) ) {
+			$this->set_network_mode( $args['network'] );
+		}
 		$this->set_basename_and_slug( $args );
+	}
+
+	/**
+	 * Configure WordPress Multisite network mode (`auto`, `true`, or `false`).
+	 *
+	 * @param string|bool $mode Network activation handling mode.
+	 * @return self
+	 */
+	public function set_network_mode( $mode ) {
+		if ( is_bool( $mode ) ) {
+			$this->network_mode = $mode;
+		} elseif ( is_string( $mode ) && in_array( strtolower( $mode ), [ 'auto', 'network', 'site' ], true ) ) {
+			$normalized         = strtolower( $mode );
+			$this->network_mode = 'network' === $normalized ? true : ( 'site' === $normalized ? false : 'auto' );
+		} else {
+			$this->network_mode = 'auto';
+		}
+
+		return $this;
+	}
+
+	/**
+	 * Determine whether this product operates in Multisite network-wide license mode.
+	 *
+	 * @return bool
+	 */
+	public function is_network_mode() {
+		$detected = false;
+		if ( function_exists( 'is_multisite' ) && is_multisite() ) {
+			if ( true === $this->network_mode ) {
+				$detected = true;
+			} elseif ( 'auto' === $this->network_mode && 'plugin' === $this->type ) {
+				if ( ! function_exists( 'is_plugin_active_for_network' ) && defined( 'ABSPATH' ) && file_exists( ABSPATH . 'wp-admin/includes/plugin.php' ) ) {
+					require_once ABSPATH . 'wp-admin/includes/plugin.php';
+				}
+				$detected = function_exists( 'is_plugin_active_for_network' ) && is_plugin_active_for_network( $this->basename );
+			}
+		}
+
+		return (bool) apply_filters( 'licenser_is_network_mode', $detected, $this );
+	}
+
+	/**
+	 * Return the required capability to manage this product's license.
+	 *
+	 * @return string
+	 */
+	public function manage_capability() {
+		return $this->is_network_mode() ? 'manage_network_options' : 'manage_options';
+	}
+
+	/**
+	 * Return the canonical site URL reported to the licensing server.
+	 *
+	 * Uses the network root URL in Multisite network mode so all subsites share one activation.
+	 *
+	 * @return string
+	 */
+	public function site_url() {
+		if ( $this->is_network_mode() && function_exists( 'network_home_url' ) ) {
+			return (string) network_home_url();
+		}
+
+		return (string) home_url();
+	}
+
+	/**
+	 * Read a site or network option according to the active Multisite mode.
+	 *
+	 * @param string $key      Option name.
+	 * @param mixed  $fallback Default fallback value.
+	 * @return mixed
+	 */
+	public function get_option( $key, $fallback = false ) {
+		if ( $this->is_network_mode() && function_exists( 'get_site_option' ) ) {
+			return get_site_option( $key, $fallback );
+		}
+
+		return get_option( $key, $fallback );
+	}
+
+	/**
+	 * Update a site or network option according to the active Multisite mode.
+	 *
+	 * @param string $key      Option name.
+	 * @param mixed  $value    Option value.
+	 * @param bool   $autoload Single-site autoload flag.
+	 * @return bool
+	 */
+	public function update_option( $key, $value, $autoload = false ) {
+		if ( $this->is_network_mode() && function_exists( 'update_site_option' ) ) {
+			return (bool) update_site_option( $key, $value );
+		}
+
+		return (bool) update_option( $key, $value, $autoload );
+	}
+
+	/**
+	 * Delete a site or network option according to the active Multisite mode.
+	 *
+	 * @param string $key Option name.
+	 * @return bool
+	 */
+	public function delete_option( $key ) {
+		if ( $this->is_network_mode() && function_exists( 'delete_site_option' ) ) {
+			return (bool) delete_site_option( $key );
+		}
+
+		return (bool) delete_option( $key );
+	}
+
+	/**
+	 * Read a site or network transient according to the active Multisite mode.
+	 *
+	 * @param string $key Transient key.
+	 * @return mixed
+	 */
+	public function get_transient( $key ) {
+		if ( $this->is_network_mode() && function_exists( 'get_site_transient' ) ) {
+			return get_site_transient( $key );
+		}
+
+		return get_transient( $key );
+	}
+
+	/**
+	 * Write a site or network transient according to the active Multisite mode.
+	 *
+	 * @param string $key        Transient key.
+	 * @param mixed  $value      Cached value.
+	 * @param int    $expiration Expiration in seconds.
+	 * @return bool
+	 */
+	public function set_transient( $key, $value, $expiration = 0 ) {
+		if ( $this->is_network_mode() && function_exists( 'set_site_transient' ) ) {
+			return (bool) set_site_transient( $key, $value, $expiration );
+		}
+
+		return (bool) set_transient( $key, $value, $expiration );
+	}
+
+	/**
+	 * Delete a site or network transient according to the active Multisite mode.
+	 *
+	 * @param string $key Transient key.
+	 * @return bool
+	 */
+	public function delete_transient( $key ) {
+		if ( $this->is_network_mode() && function_exists( 'delete_site_transient' ) ) {
+			return (bool) delete_site_transient( $key );
+		}
+
+		return (bool) delete_transient( $key );
 	}
 
 	/**
@@ -289,7 +453,7 @@ class Client {
 				'limit_response_size' => 262144,
 				'headers'             => [
 					'Accept'     => 'application/json',
-					'user-agent' => 'Licenser/' . md5( home_url() ) . ';',
+					'user-agent' => 'Licenser/' . md5( $this->site_url() ) . ';',
 				],
 				'body'                => array_merge( $params, [ 'client' => $this->version ] ),
 				'cookies'             => [],
@@ -321,7 +485,7 @@ class Client {
 	 * @return bool
 	 */
 	public function is_local_server() {
-		$host  = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+		$host  = strtolower( (string) wp_parse_url( $this->site_url(), PHP_URL_HOST ) );
 		$local = in_array( trim( $host, '[]' ), [ 'localhost', '127.0.0.1', '::1' ], true ) || (bool) preg_match( '/\.(?:local|localhost|test)$/', $host );
 		return (bool) apply_filters( 'licenser_is_local', $local, $this );
 	}

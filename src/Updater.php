@@ -89,7 +89,7 @@ class Updater {
 	 * @return bool
 	 */
 	public function is_beta_enabled() {
-		return 'yes' === get_option( $this->beta_option_key, 'no' );
+		return 'yes' === $this->client->get_option( $this->beta_option_key, 'no' );
 	}
 
 	/**
@@ -100,7 +100,7 @@ class Updater {
 	 */
 	public function set_beta_enabled( $enabled ) {
 		$value = $enabled ? 'yes' : 'no';
-		update_option( $this->beta_option_key, $value, false );
+		$this->client->update_option( $this->beta_option_key, $value, false );
 		$this->clear_cache();
 
 		return true;
@@ -158,7 +158,7 @@ class Updater {
 	 * @return void
 	 */
 	public function clear_cache() {
-		delete_transient( $this->cache_key );
+		$this->client->delete_transient( $this->cache_key );
 		$this->fetched      = false;
 		$this->version_info = false;
 		$transient          = 'theme' === $this->client->type ? 'update_themes' : 'update_plugins';
@@ -228,7 +228,7 @@ class Updater {
 		}
 		$this->fetched         = true;
 		$this->request_context = $context;
-		$cached                = get_transient( $this->cache_key );
+		$cached                = $this->client->get_transient( $this->cache_key );
 		if ( is_array( $cached ) && isset( $cached['context'] ) && hash_equals( $context, $cached['context'] ) ) {
 			$this->version_info = isset( $cached['data'] ) ? $this->normalize( $cached['data'] ) : false;
 			return $this->version_info ? clone $this->version_info : false;
@@ -242,7 +242,7 @@ class Updater {
 				'slug'        => $this->client->slug,
 				'basename'    => $this->client->basename,
 				'license_key' => isset( $license['key'] ) ? $license['key'] : '',
-				'url'         => home_url(),
+				'url'         => $this->client->site_url(),
 				'channel'     => $beta_enabled ? 'beta' : 'stable',
 				'beta'        => $beta_enabled ? '1' : '0',
 			],
@@ -251,7 +251,7 @@ class Updater {
 		);
 		$data               = $this->client->decode_response( $response );
 		$this->version_info = is_wp_error( $data ) ? false : $this->normalize( $data );
-		set_transient(
+		$this->client->set_transient(
 			$this->cache_key,
 			[
 				'context' => $context,

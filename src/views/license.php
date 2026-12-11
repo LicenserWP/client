@@ -20,8 +20,13 @@ $licenser_sdk_form_id = wp_unique_id( 'licenser-sdk-' . sanitize_html_class( $th
 	<input type="hidden" name="_nonce" value="<?php echo esc_attr( wp_create_nonce( $this->client->name ) ); ?>">
 	<input type="hidden" name="action" value="<?php echo esc_attr( 'licenser-validate_' . $this->client->hash ); ?>">
 	<div class="licenser-sdk-heading">
-		<div><h2><?php echo esc_html( $this->client->name ); ?></h2><p><?php echo esc_html( $this->client->__trans( 'Manage automatic updates and support for this installation.' ) ); ?></p></div>
-		<span class="licenser-sdk-status<?php echo $active ? ' is-active' : ''; ?>" data-sdk-status><?php echo esc_html( $active ? $this->client->__trans( 'Active' ) : $this->client->__trans( 'Inactive' ) ); ?></span>
+		<div><h2><?php echo esc_html( $this->client->name ); ?></h2><p><?php echo esc_html( ! empty( $is_network ) ? $this->client->__trans( 'Manage automatic updates and support across all sites in this network.' ) : $this->client->__trans( 'Manage automatic updates and support for this installation.' ) ); ?></p></div>
+		<div class="licenser-sdk-badges">
+			<?php if ( ! empty( $is_network ) ) : ?>
+				<span class="licenser-sdk-network-badge"><?php echo esc_html( $this->client->__trans( 'Network-wide' ) ); ?></span>
+			<?php endif; ?>
+			<span class="licenser-sdk-status<?php echo $active ? ' is-active' : ''; ?>" data-sdk-status><?php echo esc_html( $active ? $this->client->__trans( 'Active' ) : $this->client->__trans( 'Inactive' ) ); ?></span>
+		</div>
 	</div>
 	<div class="licenser-sdk-body">
 	<div data-sdk-key-field <?php echo $active ? 'hidden' : ''; ?>>

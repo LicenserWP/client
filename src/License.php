@@ -104,7 +104,7 @@ class License {
 	 * @return array|null
 	 */
 	public function get_license() {
-		$license = get_option( $this->option_key, null );
+		$license = $this->client->get_option( $this->option_key, null );
 		return is_array( $license ) ? $license : null;
 	}
 
@@ -149,7 +149,7 @@ class License {
 		$response = $this->client->send_request(
 			[
 				'license_key' => $license_key,
-				'url'         => home_url(),
+				'url'         => $this->client->site_url(),
 				'is_local'    => $this->client->is_local_server(),
 				'version'     => $this->client->project_version,
 			],
@@ -230,7 +230,7 @@ class License {
 	 * @return void
 	 */
 	private function authorize_request( $request ) {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( $this->client->manage_capability() ) ) {
 			wp_send_json_error( [ 'message' => $this->client->__trans( 'You don\'t have permission to manage license.' ) ], 403 );
 		}
 		if ( isset( $_SERVER['REQUEST_METHOD'] ) && 'POST' !== $_SERVER['REQUEST_METHOD'] ) {
@@ -311,7 +311,7 @@ class License {
 		$this->pending_renewal_url = '';
 		$this->update_notice_html  = '';
 		$nonce                     = isset( $form_data['_nonce'] ) && is_string( $form_data['_nonce'] ) ? sanitize_key( wp_unslash( $form_data['_nonce'] ) ) : '';
-		if ( ! current_user_can( 'manage_options' ) || ! $nonce || ! wp_verify_nonce( $nonce, $this->client->name ) ) {
+		if ( ! current_user_can( $this->client->manage_capability() ) || ! $nonce || ! wp_verify_nonce( $nonce, $this->client->name ) ) {
 			$this->error = $this->client->__trans( 'You do not have permission or your request has expired. Reload the page and try again.' );
 			return false;
 		}
@@ -344,7 +344,7 @@ class License {
 		if ( $this->get_license() === $data ) {
 			return true;
 		}
-		if ( ! update_option( $this->option_key, $data, false ) && get_option( $this->option_key ) !== $data ) {
+		if ( ! $this->client->update_option( $this->option_key, $data, false ) && $this->client->get_option( $this->option_key ) !== $data ) {
 			$this->error = $this->client->__trans( 'The license could not be saved. Please try again.' );
 			return false;
 		}
@@ -487,13 +487,17 @@ class License {
 			} elseif ( 'rc' === $channel ) {
 				$channel_tag = ' (' . $this->client->__trans( 'RC' ) . ')';
 			}
-			$this->success            = sprintf(
+			$this->success = sprintf(
 				$this->client->__trans( 'Update available: version %1$s%2$s (installed: %3$s).' ),
 				$latest,
 				$channel_tag,
 				$current
 			);
-			$updates_url              = function_exists( 'self_admin_url' ) ? self_admin_url( 'update-core.php' ) : admin_url( 'update-core.php' );
+			if ( $this->client->is_network_mode() && function_exists( 'network_admin_url' ) ) {
+				$updates_url = network_admin_url( 'update-core.php' );
+			} else {
+				$updates_url = function_exists( 'self_admin_url' ) ? self_admin_url( 'update-core.php' ) : admin_url( 'update-core.php' );
+			}
 			$this->update_notice_html = '<p class="licenser-sdk-update-cta"><a class="button button-primary" href="' . esc_url( $updates_url ) . '">' . esc_html( $this->client->__trans( 'Open WordPress Updates' ) ) . '</a></p>';
 			return true;
 		}
@@ -600,41 +604,47 @@ class License {
 	 * @return void
 	 */
 	public function add_settings_page( $args = [] ) {
+		$is_network      = $this->client->is_network_mode();
 		$this->menu_args = wp_parse_args(
 			$args,
 			[
 				'type'        => 'options',
 				'page_title'  => $this->client->name,
 				'menu_title'  => $this->client->name,
-				'capability'  => 'manage_options',
+				'capability'  => $this->client->manage_capability(),
 				'menu_slug'   => $this->client->slug . '-manage-license',
 				'icon_url'    => '',
 				'position'    => null,
-				'parent_slug' => 'options-general.php',
+				'parent_slug' => $is_network ? 'settings.php' : 'options-general.php',
 				'screens'     => [],
 				'beta_opt_in' => true,
 			]
 		);
 		if ( ! $this->admin_registered ) {
 			$this->admin_registered = true;
-			add_action( 'admin_menu', [ $this, 'admin_menu' ], 99 );
+			add_action( $is_network ? 'network_admin_menu' : 'admin_menu', [ $this, 'admin_menu' ], 99 );
 			add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_assets' ] );
 		}
 	}
 
 	/**
-	 * Keep the page and all SDK mutations restricted to administrators.
+	 * Keep the page and all SDK mutations restricted to administrators (or super admins in network mode).
 	 *
 	 * @return void
 	 */
 	public function admin_menu() {
 		$args = $this->menu_args;
+		$cap  = $this->client->manage_capability();
 		if ( 'section' === $args['type'] ) {
 			return;
 		} elseif ( 'menu' === $args['type'] ) {
-			add_menu_page( $args['page_title'], $args['menu_title'], 'manage_options', $args['menu_slug'], [ $this, 'menu_output' ], $args['icon_url'], $args['position'] );
+			add_menu_page( $args['page_title'], $args['menu_title'], $cap, $args['menu_slug'], [ $this, 'menu_output' ], $args['icon_url'], $args['position'] );
 		} else {
-			add_submenu_page( $args['parent_slug'], $args['page_title'], $args['menu_title'], 'manage_options', $args['menu_slug'], [ $this, 'menu_output' ] );
+			$parent_slug = $args['parent_slug'];
+			if ( $this->client->is_network_mode() && ( 'options' === $args['type'] || 'options-general.php' === $parent_slug ) ) {
+				$parent_slug = 'settings.php';
+			}
+			add_submenu_page( $parent_slug, $args['page_title'], $args['menu_title'], $cap, $args['menu_slug'], [ $this, 'menu_output' ] );
 		}
 	}
 
@@ -645,13 +655,14 @@ class License {
 	 */
 	public function enqueue_assets() {
 		$screen = get_current_screen();
-		if ( ! $screen || ! $this->menu_args || ! current_user_can( 'manage_options' ) ) {
+		if ( ! $screen || ! $this->menu_args || ! current_user_can( $this->client->manage_capability() ) ) {
 			return;
 		}
 		$screens    = is_array( $this->menu_args['screens'] ) ? $this->menu_args['screens'] : [];
+		$screen_id  = preg_replace( '/-network$/', '', (string) $screen->id );
 		$suffix     = '_page_' . $this->menu_args['menu_slug'];
-		$standalone = 'section' !== $this->menu_args['type'] && substr( $screen->id, -strlen( $suffix ) ) === $suffix;
-		if ( $standalone || in_array( $screen->id, $screens, true ) ) {
+		$standalone = 'section' !== $this->menu_args['type'] && substr( $screen_id, -strlen( $suffix ) ) === $suffix;
+		if ( $standalone || in_array( $screen->id, $screens, true ) || in_array( $screen_id, $screens, true ) ) {
 			$this->client->enqueue_assets();
 		}
 		if ( $standalone ) {
@@ -675,7 +686,7 @@ class License {
 	 * @return void
 	 */
 	public function menu_output() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( $this->client->manage_capability() ) ) {
 			wp_die( esc_html( $this->client->__trans( 'You don\'t have permission to manage license.' ) ), '', [ 'response' => 403 ] );
 		}
 		?>
@@ -700,13 +711,14 @@ class License {
 	 * @return void
 	 */
 	public function license_fields() {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( $this->client->manage_capability() ) ) {
 			return;
 		}
 		$this->client->enqueue_assets();
 		$license      = $this->get_license();
 		$active       = $this->is_valid();
 		$has_key      = ! empty( $license['key'] );
+		$is_network   = $this->client->is_network_mode();
 		$beta_opt_in  = ! array_key_exists( 'beta_opt_in', $this->menu_args ) || false !== $this->menu_args['beta_opt_in'];
 		$beta_enabled = $this->client->updater()->is_beta_enabled();
 		$renewal_cta  = $this->get_renewal_cta( $license );
@@ -799,18 +811,18 @@ class License {
 	 * @return void
 	 */
 	public function upgrade_complete( $args = [] ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Retain old scheduled callback arguments without trusting them.
-		$legacy = get_option( $this->client->slug . '_key' );
+		$legacy = $this->client->get_option( $this->client->slug . '_key' );
 		if ( ! is_string( $legacy ) || '' === $legacy || $this->get_license() ) {
 			return;
 		}
-		$status = get_option( $this->client->slug . '_key_status' );
+		$status = $this->client->get_option( $this->client->slug . '_key_status' );
 		$data   = [
 			'key'    => $legacy,
 			'status' => in_array( $status, [ 'activate', 'active', 'valid' ], true ) ? 'activate' : 'deactivate',
 		];
 		if ( $this->save_license( $data ) ) {
-			delete_option( $this->client->slug . '_key' );
-			delete_option( $this->client->slug . '_key_status' );
+			$this->client->delete_option( $this->client->slug . '_key' );
+			$this->client->delete_option( $this->client->slug . '_key_status' );
 		}
 	}
 }

@@ -43,6 +43,8 @@ body.licenser-sdk-screen #wpfooter { background: #eceef2; }
 .licenser-sdk-heading h2 { margin: 0 0 4px; font-size: 15px; line-height: 1.3; font-weight: 600; letter-spacing: -.015em; }
 .licenser-sdk-heading p, .licenser-sdk-description, .licenser-sdk-form .description { color: var(--sdk-muted); font-size: 13.5px; }
 .licenser-sdk-heading p { margin: 0; }
+.licenser-sdk-badges { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.licenser-sdk-network-badge { display: inline-flex; align-items: center; border: 1px solid #bfdbfe; border-radius: 999px; padding: 4px 10px; background: #eff6ff; color: #1d4ed8; font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
 .licenser-sdk-status { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #cbd5e1; border-radius: 999px; padding: 4px 10px; background: #e5e7eb; color: #374151; font-size: 13.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
 .licenser-sdk-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #6b7280; }
 .licenser-sdk-status.is-active::before { background: #15803d; }
